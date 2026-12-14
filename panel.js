@@ -1,6 +1,8 @@
-import { eventSource, event_types, getRequestHeaders } from '../../../../script.js';
+import { cancelStatusCheck, eventSource, event_types, getRequestHeaders, isGenerating } from '../../../../script.js';
 import { extension_settings } from '../../../extensions.js';
+import { oai_settings } from '../../../openai.js';
 import * as secrets from '../../../secrets.js';
+import { textgenerationwebui_settings } from '../../../textgen-settings.js';
 
 const providerNames = {
     api_key_openai: 'OpenAI',
@@ -26,6 +28,7 @@ const siteErrors = {
     login: '请登录酒馆后重试。',
     plugin: '站点插件尚未启动。升级后请重启酒馆。',
     site: '站点信息有变化，请重新打开面板后重试。',
+    'site-changed': '密钥选用状态有变化，请再点一次导入。',
     settings: '酒馆暂时无法读写站点。',
     key: '酒馆找不到这条站点绑定的密钥。',
     origin: '这把密钥已绑定其他域名。请使用该域名对应的密钥。',
@@ -123,6 +126,8 @@ export function mount({ onUpdate, savedView, message = '' }) {
             <input id="tam-site-url" type="url" maxlength="1024" placeholder="https://站点域名/v1" required>
             <label for="tam-site-key">API 密钥</label>
             <input id="tam-site-key" type="password" maxlength="4096" autocomplete="new-password" autocapitalize="none" spellcheck="false">
+            <label for="tam-site-model">默认模型（可选）</label>
+            <input id="tam-site-model" type="text" maxlength="240" placeholder="填写模型 ID">
             <label for="tam-site-mode">余额查看方式</label>
             <select id="tam-site-mode">
                 <option value="new-api">在酒馆查询（New API）</option>
@@ -155,12 +160,14 @@ export function mount({ onUpdate, savedView, message = '' }) {
     const siteName = dialog.querySelector('#tam-site-name');
     const siteUrl = dialog.querySelector('#tam-site-url');
     const siteKey = dialog.querySelector('#tam-site-key');
+    const siteModel = dialog.querySelector('#tam-site-model');
     const siteMode = dialog.querySelector('#tam-site-mode');
     const removeSite = dialog.querySelector('.tam-remove-site');
 
     let view = ['sites', 'profiles', 'keys'].includes(savedView?.tab) ? savedView.tab : 'sites';
     let updating = false;
     let pending = null;
+    let applyingSite = null;
     let changedView = true;
     let editingSite = null;
     let savingSite = false;
@@ -289,6 +296,9 @@ export function mount({ onUpdate, savedView, message = '' }) {
         }
         const payload = await response.json().catch(() => null);
         if (!response.ok || !payload) {
+            if (response.status === 404 && path === '/site/connection') {
+                throw new Error('当前后端版本还没有导入接口，请先补装新版站点服务端。');
+            }
             const code = response.status === 404 ? 'plugin' : payload?.code;
             throw new Error(Object.hasOwn(siteErrors, code) ? siteErrors[code] : siteErrors.network);
         }
@@ -325,6 +335,7 @@ export function mount({ onUpdate, savedView, message = '' }) {
         siteName.value = site?.name ?? '';
         siteUrl.value = site?.apiUrl ?? '';
         siteKey.value = '';
+        siteModel.value = site?.model ?? '';
         siteKey.required = !site?.hasKey;
         siteKey.placeholder = site?.hasKey ? '留空保留当前密钥' : '粘贴该站的 API 密钥';
         siteMode.value = site?.mode ?? 'new-api';
@@ -357,8 +368,106 @@ export function mount({ onUpdate, savedView, message = '' }) {
         render();
     }
 
+    function getConnectionControls(api) {
+        const custom = api === 'custom';
+        const nodes = {
+            api: document.getElementById('main_api'),
+            source: document.getElementById(custom ? 'chat_completion_source' : 'textgen_type'),
+            url: document.getElementById(custom ? 'custom_api_url_text' : 'generic_api_url_text'),
+            key: document.getElementById(custom ? 'api_key_custom' : 'api_key_generic'),
+        };
+        if (api !== 'custom' && api !== 'generic' || Object.values(nodes).some(node => !node)) {
+            throw new Error('当前酒馆没有找到对应的 API 设置。');
+        }
+        return { ...nodes, mainValue: custom ? 'openai' : 'textgenerationwebui', custom };
+    }
+
+    function setNativeInput(input, value, event) {
+        input.value = value;
+        input.dispatchEvent(new Event(event, { bubbles: true }));
+    }
+
+    async function selectSiteKey(request, binding, urlInput, oldUrl) {
+        try {
+            return await siteRequest('/site/connection', {
+                ...request,
+                activate: true,
+                expectedKeyId: binding.keyId,
+                expectedActiveKeyId: binding.activeKeyId,
+            });
+        } catch (error) {
+            // A request may have reached the server even if its response was lost.
+            const verified = await siteRequest('/site/connection', request).catch(() => null);
+            if (verified?.keyId === binding.keyId && verified.activeKeyId === binding.keyId) return verified;
+            if (verified && verified.activeKeyId === binding.activeKeyId) {
+                setNativeInput(urlInput, oldUrl, 'input');
+                throw error;
+            }
+            throw new Error('暂时无法确认选中的密钥，目标连接地址已留空。重新点「导入当前配置」即可再试。');
+        }
+    }
+
+    async function applySite(site) {
+        if (applyingSite || updating || pending || savingSite) return;
+        if (isGenerating()) {
+            status.textContent = '等当前回复生成完再导入。';
+            return;
+        }
+        applyingSite = site.id;
+        status.textContent = '正在导入「' + site.name + '」…';
+        render();
+
+        try {
+            const request = { id: site.id, apiUrl: site.apiUrl };
+            const binding = await siteRequest('/site/connection', request);
+            const controls = getConnectionControls(binding.api);
+            if (typeof binding.keyId !== 'string' || !binding.keyId || binding.apiUrl !== site.apiUrl) {
+                throw new Error(siteErrors.site);
+            }
+            if (controls.key.value.trim()) throw new Error('当前 API 输入框还有未保存的密钥，请先保存或清空。');
+
+            const originalUrl = controls.url.value;
+            const changingOrigin = endpointOrigin(originalUrl) !== endpointOrigin(binding.apiUrl);
+            const customHeaders = oai_settings.custom_include_headers?.trim() ?? '';
+            if (controls.custom && customHeaders && (changingOrigin || /authorization|api[-_]?key/i.test(customHeaders))) {
+                throw new Error('当前自定义请求头可能带有原站凭据。请先在酒馆 API 设置里保存并清空这些请求头。');
+            }
+            if (isGenerating()) throw new Error('等当前回复生成完再导入。');
+            const spinner = document.getElementById('connection_profile_spinner');
+            if (spinner && !spinner.classList.contains('hidden')) throw new Error('酒馆正在应用连接配置，请稍后再试。');
+
+            // Leave the target connector disconnected during the server-side key change.
+            // Native source selectors can immediately trigger an outbound status request.
+            cancelStatusCheck('Switching API site');
+            setNativeInput(controls.url, '', 'input');
+            const selected = await selectSiteKey(request, binding, controls.url, originalUrl);
+            if (selected.apiUrl !== binding.apiUrl || selected.activeKeyId !== binding.keyId) {
+                throw new Error('未能确认站点密钥。请重新导入。');
+            }
+
+            await secrets.readSecretState?.();
+            if (controls.custom && (selected.model || changingOrigin)) {
+                const model = document.getElementById('custom_model_id');
+                if (model) setNativeInput(model, selected.model ?? '', 'input');
+            } else if (!controls.custom && (selected.model || changingOrigin)) {
+                textgenerationwebui_settings.generic_model = selected.model ?? '';
+            }
+            setNativeInput(controls.url, selected.apiUrl, 'input');
+            const profiles = document.getElementById('connection_profiles');
+            if (profiles?.value) setNativeInput(profiles, '', 'change');
+            if (controls.api.value !== controls.mainValue) setNativeInput(controls.api, controls.mainValue, 'change');
+            setNativeInput(controls.source, binding.api, 'change');
+            status.textContent = '已把「' + site.name + '」导入当前连接。';
+        } catch (error) {
+            status.textContent = error.message;
+        } finally {
+            applyingSite = null;
+            render();
+        }
+    }
+
     function showSites(query) {
-        primary.disabled = savingSite || !siteForm.hidden;
+        primary.disabled = savingSite || !!applyingSite || !siteForm.hidden;
         if (!siteForm.hidden) return;
         if (sitesError) {
             const retry = button('重试');
@@ -378,6 +487,7 @@ export function mount({ onUpdate, savedView, message = '' }) {
             const details = element('div', 'tam-card-details');
             details.append(element('h3', '', site.name), element('p', 'tam-site-url', site.apiUrl));
             details.append(element('p', 'tam-muted', site.hasKey ? '密钥 · ' + (site.keyLabel || '已保存') : '待绑定密钥'));
+            if (site.model) details.append(element('p', 'tam-muted', '模型 · ' + site.model));
             if (site.linked) details.append(element('span', 'tam-indicator', '来自连接配置'));
 
             const cached = walletResults.get(site.id);
@@ -390,6 +500,10 @@ export function mount({ onUpdate, savedView, message = '' }) {
             }
 
             const controls = element('div', 'tam-site-actions');
+            const apply = button(applyingSite === site.id ? '导入中…' : '导入当前配置', 'tam-button tam-primary');
+            apply.disabled = !site.hasKey || !!applyingSite || !!pending;
+            apply.addEventListener('click', () => void applySite(site));
+            controls.append(apply);
             if (site.mode === 'new-api') {
                 const refresh = button(result?.loading ? '查询中' : '查余额');
                 refresh.disabled = !site.hasKey || !!result?.loading;
@@ -427,6 +541,7 @@ export function mount({ onUpdate, savedView, message = '' }) {
                 name: siteName.value,
                 apiUrl: siteUrl.value,
                 key: siteKey.value,
+                model: siteModel.value,
                 mode: siteMode.value,
             });
             siteKey.value = '';
@@ -474,9 +589,10 @@ export function mount({ onUpdate, savedView, message = '' }) {
 
     function render() {
         if (!dialog.open) return;
-        updateButton.disabled = updating || !!pending || savingSite || !siteForm.hidden;
-        toolbar.inert = updating;
-        list.inert = updating;
+        updateButton.disabled = updating || !!pending || !!applyingSite || savingSite || !siteForm.hidden;
+        dialog.querySelector('.tam-close').disabled = !!applyingSite;
+        toolbar.inert = updating || !!applyingSite;
+        list.inert = updating || !!applyingSite;
         const isProfiles = view === 'profiles';
         if (changedView) {
             for (const tab of dialog.querySelectorAll('[data-tab]')) {
@@ -498,7 +614,7 @@ export function mount({ onUpdate, savedView, message = '' }) {
 
     for (const tab of dialog.querySelectorAll('[data-tab]')) {
         tab.addEventListener('click', () => {
-            if (view === tab.dataset.tab) return;
+            if (applyingSite || view === tab.dataset.tab) return;
             closeForm();
             view = tab.dataset.tab;
             changedView = true;
@@ -518,6 +634,9 @@ export function mount({ onUpdate, savedView, message = '' }) {
         dialog.querySelector('.tam-close').focus();
     });
     dialog.querySelector('.tam-close').addEventListener('click', () => dialog.close());
+    dialog.addEventListener('cancel', event => {
+        if (applyingSite) event.preventDefault();
+    });
     dialog.addEventListener('close', closeForm);
     updateButton.addEventListener('click', onUpdate);
     search.addEventListener('input', render);
