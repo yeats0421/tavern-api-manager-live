@@ -37,6 +37,14 @@ const siteErrors = {
     'new-key': '请填写这个地址对应的 API 密钥。',
     'key-rejected': '站点没有接受这把密钥，请到站内检查密钥状态。',
     'wallet-unavailable': '站点未返回钱包余额。支持 New API 的站点可检查「允许查询用户额度」。',
+    'wallet-forbidden': '站点拒绝了余额查询。请检查该密钥的权限或站点的访问限制。',
+    'wallet-timeout': '酒馆连接站点超时。请稍后重试，或点「打开站点」查看钱包。',
+    'wallet-dns': '酒馆无法解析站点域名。请检查手机当前的网络或 DNS。',
+    'wallet-private-dns': '酒馆解析到了非公网地址。请检查当前 VPN 或 DNS 的解析设置。',
+    'wallet-tls': '酒馆无法验证站点的 HTTPS 证书。可以先在浏览器打开该站点查看。',
+    'wallet-connect': '酒馆未能连上站点的余额接口。可以点「打开站点」查看钱包。',
+    'wallet-web-response': '余额接口返回了网页或跳转。请点「打开站点」查看钱包。',
+    'wallet-upstream': '站点的余额接口暂时出错。请稍后重试。',
     rate: '查询太频繁，请稍后重试。',
     network: '查询失败，请稍后重试。',
 };
@@ -289,7 +297,7 @@ export function mount({ onUpdate, savedView, message = '' }) {
                 method: 'POST',
                 headers: getRequestHeaders(),
                 body: JSON.stringify(data),
-                signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(16000)]),
+                signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(path === '/site/wallet' ? 18500 : 16000)]),
             });
         } catch {
             throw new Error(siteErrors.network);
@@ -300,6 +308,10 @@ export function mount({ onUpdate, savedView, message = '' }) {
                 throw new Error('当前后端版本还没有导入接口，请先补装新版站点服务端。');
             }
             const code = response.status === 404 ? 'plugin' : payload?.code;
+            if (code === 'wallet-upstream' && Number.isInteger(payload?.upstreamStatus)
+                && payload.upstreamStatus >= 500 && payload.upstreamStatus <= 599) {
+                throw new Error('站点的余额接口暂时出错（HTTP ' + payload.upstreamStatus + '）。');
+            }
             throw new Error(Object.hasOwn(siteErrors, code) ? siteErrors[code] : siteErrors.network);
         }
         return payload;
