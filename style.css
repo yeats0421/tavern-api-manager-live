@@ -1,0 +1,320 @@
+.tam-launcher,
+.tam-dialog button,
+.tam-dialog input,
+.tam-dialog select {
+    font: inherit;
+    touch-action: manipulation;
+}
+
+.tam-launcher {
+    display: block;
+    width: 100%;
+    padding: 8px 12px;
+    margin: 8px 0 12px;
+    border: 1px solid var(--SmartThemeBorderColor, #8d9f98);
+    border-radius: 8px;
+    background: var(--SmartThemeBlurTintColor, #ecf3ee);
+    color: var(--SmartThemeBodyColor, #214337);
+    cursor: pointer;
+}
+
+.tam-dialog {
+    --tam-text: #172d28;
+    --tam-muted: #4c665e;
+    --tam-accent: #1c5748;
+    --tam-line: #cedbd3;
+    --tam-surface: #f8faf6;
+    box-sizing: border-box;
+    position: fixed;
+    inset: 0;
+    margin: auto;
+    padding: 0;
+    width: min(620px, calc(100vw - 28px));
+    max-width: none;
+    max-height: min(76dvh, 720px);
+    border: 1px solid #d0dcd4;
+    border-radius: 18px;
+    background: var(--tam-surface);
+    color: var(--tam-text);
+    text-align: left;
+    font: 15px/1.45 system-ui, sans-serif;
+    box-shadow: 0 20px 76px #081e1a47;
+    overflow: hidden;
+}
+
+.tam-dialog[open] {
+    display: flex;
+    flex-direction: column;
+}
+
+.tam-dialog::backdrop {
+    background: #10292086;
+}
+
+.tam-header,
+.tam-tabs,
+.tam-toolbar,
+.tam-provider {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-inline: 20px;
+}
+
+.tam-header {
+    justify-content: space-between;
+    padding-block: 12px 6px;
+}
+
+.tam-header h2 {
+    color: inherit;
+    margin: 0;
+    font-size: 21px;
+    font-weight: 700;
+}
+
+.tam-header-actions {
+    display: flex;
+    gap: 7px;
+    align-items: center;
+}
+
+.tam-close,
+.tam-tabs button,
+.tam-button {
+    min-height: 42px;
+    padding: 6px 11px;
+    border: 1px solid var(--tam-line);
+    border-radius: 9px;
+    background: #fff;
+    color: var(--tam-accent);
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.tam-dialog .tam-close {
+    min-width: 42px;
+    padding: 0;
+    font-size: 24px;
+    line-height: 1;
+}
+
+.tam-tabs {
+    border-bottom: 1px solid var(--tam-line);
+    padding-bottom: 9px;
+    margin-bottom: 12px;
+}
+
+.tam-tabs button {
+    background: transparent;
+    border-color: transparent;
+}
+
+.tam-tabs button[aria-pressed="true"] {
+    background: #e0eee6;
+    font-weight: 700;
+}
+
+.tam-dialog .tam-search,
+.tam-dialog select {
+    width: 100%;
+    flex: 1;
+    min-width: 0;
+    min-height: 42px;
+    box-sizing: border-box;
+    padding: 8px 11px;
+    margin: 0;
+    border: 1px solid var(--tam-line);
+    border-radius: 9px;
+    background: #fff;
+    color: var(--tam-text);
+    font-size: 16px;
+}
+
+.tam-dialog .tam-search::placeholder {
+    color: var(--tam-muted);
+}
+
+.tam-primary {
+    background: var(--tam-accent);
+    color: #fff;
+    border-color: var(--tam-accent);
+    font-weight: 600;
+}
+
+.tam-dialog button:disabled {
+    cursor: default;
+    opacity: .55;
+}
+
+.tam-dialog :is(button, input, select):focus-visible {
+    outline: 2px solid var(--tam-accent);
+    outline-offset: 2px;
+}
+
+.tam-provider {
+    margin-top: 9px;
+}
+
+.tam-provider[hidden],
+.tam-site-form[hidden],
+.tam-results[hidden],
+.tam-remove-site[hidden],
+.tam-status:empty {
+    display: none;
+}
+
+.tam-status {
+    margin: 10px 20px 0;
+    color: var(--tam-accent);
+}
+
+.tam-results {
+    display: grid;
+    align-content: start;
+    gap: 8px;
+    min-height: 70px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 12px 20px 20px;
+}
+
+.tam-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 11px 12px;
+    border: 1px solid var(--tam-line);
+    border-radius: 11px;
+    background: #fff;
+}
+
+.tam-card-details {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.tam-card h3,
+.tam-card p {
+    margin: 0;
+    color: inherit;
+    line-height: 1.4;
+}
+
+.tam-card h3 {
+    font-size: 16px;
+}
+
+.tam-card p,
+.tam-key-row {
+    font-size: 14px;
+    margin-top: 4px;
+}
+
+.tam-card p:empty {
+    display: none;
+}
+
+.tam-card .tam-muted,
+.tam-empty {
+    color: var(--tam-muted);
+}
+
+.tam-card .tam-wallet-amount {
+    color: var(--tam-accent);
+    font-size: 22px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+.tam-site-card {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.tam-card .tam-site-url {
+    color: var(--tam-accent);
+    font-size: 13px;
+}
+
+.tam-site-actions {
+    display: flex;
+    gap: 7px;
+    flex-wrap: wrap;
+}
+
+.tam-site-form {
+    display: grid;
+    gap: 5px;
+    margin-inline: 20px;
+    padding-block: 12px 20px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.tam-site-form label {
+    margin-top: 3px;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.tam-dialog .tam-site-form input {
+    width: 100%;
+    min-height: 42px;
+    box-sizing: border-box;
+    padding: 8px 11px;
+    margin: 0;
+    border: 1px solid var(--tam-line);
+    border-radius: 9px;
+    background: #fff;
+    color: var(--tam-text);
+    font-size: 16px;
+}
+
+.tam-site-form .tam-site-actions {
+    margin-top: 8px;
+}
+
+.tam-empty {
+    margin: 5px 0;
+}
+
+.tam-indicator {
+    display: inline-block;
+    margin: 4px 0 0;
+    padding: 2px 6px;
+    border-radius: 6px;
+    color: #245544;
+    background: #e6f2e9;
+    font-size: 12px;
+}
+
+.tam-key-row .tam-indicator {
+    margin: 0 0 0 7px;
+}
+
+@media (max-width: 580px) {
+    .tam-dialog {
+        margin: 0 auto;
+        inset: auto 0 0;
+        width: 100%;
+        max-height: 85dvh;
+        border-radius: 17px 17px 0 0;
+        padding-bottom: env(safe-area-inset-bottom);
+    }
+
+    .tam-header,
+    .tam-tabs,
+    .tam-toolbar,
+    .tam-provider,
+    .tam-site-form,
+    .tam-status {
+        margin-inline: 13px;
+    }
+
+    .tam-results {
+        padding-inline: 13px;
+    }
+}
